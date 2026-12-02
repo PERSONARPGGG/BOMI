@@ -421,7 +421,7 @@ const Sky = (() => {
   let field = [], tw = [], shooters = [], sparks = [];
   const heroes = new Map(), links = new Map();
   let mode = 'calm', nextShoot = 0, last = 0, rot = 0;
-  let L = 1, Lfrom = 1, Lto = 1, Lt0 = 0, Ldur = 1, igniteAt = 0;
+  let L = 1, Lfrom = 1, Lto = 1, Lt0 = 0, Ldur = 1, igniteAt = 0, pulseAt = 0, PE = 0;
   const rnd = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
   const ease = p => 1 - Math.pow(1 - p, 3);
@@ -546,21 +546,23 @@ const Sky = (() => {
     const age = (now - h.born) / 1000;
     let a = clamp(age / .5);
     if (h.dieAt) a *= 1 - clamp((now - h.dieAt) / 1400);
+    if (h.flick) { const q = (now - h.flick) / 2200; if (q < 1) a *= 1 - .93 * Math.sin(Math.PI * q); }
     if (a <= 0) return;
     const x = h.fx * W, y = h.fy * H;
-    const tw = .82 + .18 * Math.sin(now / 900 + h.ph);
+    const tw = (.82 + .18 * Math.sin(now / 900 + h.ph)) * (1 + .9 * PE);
+    const cc = h.cool ? '190,215,255' : '255,240,215', bg = h.big ? 1.9 : 1;
     ctx.globalAlpha = a;
     if (age < 1.8) {                                  // birth flash + ring
       const q = age / 1.8, fl = (1 - q) * (1 - q);
-      const gs = 26 + 140 * fl; ctx.globalAlpha = a * fl; ctx.drawImage(glow, x - gs / 2, y - gs / 2, gs, gs);
+      const gs = (26 + 140 * fl) * bg; ctx.globalAlpha = a * fl; ctx.drawImage(glow, x - gs / 2, y - gs / 2, gs, gs);
       ctx.globalAlpha = a * (1 - q) * .7; ctx.strokeStyle = 'rgba(255,232,196,1)'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.arc(x, y, 6 + ease(q) * 90, 0, 6.283); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, 6 + ease(q) * 90 * bg, 0, 6.283); ctx.stroke();
       ctx.globalAlpha = a;
     }
-    const gs = 30 * tw; ctx.drawImage(glow, x - gs / 2, y - gs / 2, gs, gs);
-    ctx.strokeStyle = `rgba(255,240,215,${(.55 * a).toFixed(3)})`; ctx.lineWidth = .7;
-    const f = 13 * tw; ctx.beginPath(); ctx.moveTo(x - f, y); ctx.lineTo(x + f, y); ctx.moveTo(x, y - f * .8); ctx.lineTo(x, y + f * .8); ctx.stroke();
-    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 1.6, 0, 6.283); ctx.fill();
+    const gs = (h.cool ? 36 : 30) * tw; ctx.drawImage(glow, x - gs / 2, y - gs / 2, gs, gs);
+    ctx.strokeStyle = `rgba(${cc},${(.55 * a).toFixed(3)})`; ctx.lineWidth = .7;
+    const f = (h.cool ? 9 : 13) * tw; ctx.beginPath(); ctx.moveTo(x - f, y); ctx.lineTo(x + f, y); ctx.moveTo(x, y - f * .8); ctx.lineTo(x, y + f * .8); ctx.stroke();
+    ctx.fillStyle = h.cool ? '#d9e8ff' : '#fff'; ctx.beginPath(); ctx.arc(x, y, h.cool ? 2.3 : 1.6, 0, 6.283); ctx.fill();
   }
 
   function frame(now) {
@@ -570,6 +572,7 @@ const Sky = (() => {
     if (!reduce) rot += OMEGA * dt;
     L = Lfrom + (Lto - Lfrom) * ease(clamp((now - Lt0) / Ldur));
     if (igniteAt && now - igniteAt > 7000) igniteAt = 0;
+    PE = pulseAt ? Math.sin(Math.PI * clamp((now - pulseAt) / 2800)) : 0;
     const igT = igniteAt ? now - igniteAt : 1e9;
     const glowVis = clamp((igT - 500) / 3800);
 
@@ -592,7 +595,7 @@ const Sky = (() => {
       const iv = igniteAt ? clamp((igT - s.ig * 3600) / 900) : 1;
       if (iv <= 0) continue;
       if (s.t !== cur) { cur = s.t; ctx.fillStyle = `rgb(${tints[cur]})`; }
-      ctx.globalAlpha = s.a * L * iv;
+      ctx.globalAlpha = Math.min(1, s.a * L * iv * (1 + .6 * PE));
       ctx.fillRect(x, y, s.s, s.s);
     }
     // twinkling stars
@@ -602,7 +605,7 @@ const Sky = (() => {
       const iv = igniteAt ? clamp((igT - s.ig * 3600) / 700) : 1;
       if (iv <= 0) continue;
       const k = reduce ? 1 : .55 + .45 * Math.sin(t * s.sp + s.ph);
-      const a = s.a * k * L * iv;
+      const a = Math.min(1, s.a * k * L * iv * (1 + .7 * PE));
       if (s.big) {
         ctx.globalAlpha = a * .9; const gs = s.rr * 16; ctx.drawImage(glow, x - gs / 2, y - gs / 2, gs, gs);
         ctx.strokeStyle = `rgba(${s.c},${(a * .45).toFixed(3)})`; ctx.lineWidth = .6;
@@ -667,7 +670,10 @@ const Sky = (() => {
     setMode(m) { mode = m; nextShoot = performance.now() + (m === 'calm' ? 2500 : 80); },
     level(to, dur = 1000) { Lfrom = L; Lto = to; Lt0 = performance.now(); Ldur = Math.max(1, dur); },
     ignite() { L = Lfrom = Lto = 1; igniteAt = performance.now(); },
-    hero(id, fx, fy) { if (!heroes.has(id) || heroes.get(id).dieAt) heroes.set(id, { fx, fy, born: performance.now(), ph: Math.random() * 6 }); },
+    hero(id, fx, fy, o = {}) { if (!heroes.has(id) || heroes.get(id).dieAt) heroes.set(id, { fx, fy, born: performance.now(), ph: Math.random() * 6, ...o }); },
+    flicker(id) { const h = heroes.get(id); if (h && !h.dieAt) h.flick = performance.now(); },
+    dropHero(id) { const h = heroes.get(id); if (h && !h.dieAt) { h.dieAt = performance.now(); setTimeout(() => { if (heroes.get(id) === h) heroes.delete(id); }, 1600); } },
+    pulse() { pulseAt = performance.now(); if (!reduce) spawn({ dir: -1 }); },
     link(a, b) { const id = a + '-' + b; if (!links.has(id) || links.get(id).dieAt) links.set(id, { a, b, born: performance.now() }); },
     clearHeroes() {
       const n = performance.now();
@@ -736,10 +742,29 @@ $('#start').addEventListener('click', async e => {
 });
 
 /* story */
+let fxT = [], dimmed = false;
+const later = (fn, ms) => fxT.push(setTimeout(fn, ms));
+const clearFx = () => { fxT.forEach(clearTimeout); fxT = []; };
 const storyFx = {
   ignite: () => Sky.ignite(),
-  born: () => Sky.hero('you', .64, .2),
-  meet: () => { Sky.hero('you', .64, .2); setTimeout(() => { Sky.hero('me', .34, .15); setTimeout(() => Sky.link('me', 'you'), 900); }, 700); }
+  // 46억 년 전: a small pale-blue dot — Earth — and it flickers when the text says "없었을지도 몰라"
+  earth: () => Sky.hero('earth', .5, .77, { cool: true }),
+  flicker: () => { Sky.hero('earth', .5, .77, { cool: true }); later(() => Sky.flicker('earth'), 1000); },
+  // 400조 분의 1: the whole sky dims, as if narrowing down to one
+  narrow: () => later(() => { Sky.dropHero('earth'); dimmed = true; Sky.level(.16, 2600); }, 3300),
+  // 23년 전 오늘: silence in the dark, then one star is born, then the sky slowly returns
+  born: () => {
+    dimmed = true; Sky.level(.12, 700);
+    later(() => Sky.hero('you', .64, .2, { big: true }), 700);
+    later(() => Sky.burst(innerWidth * .64, innerHeight * .2, 22, 1.6), 800);
+    later(() => { dimmed = false; Sky.level(1, 3600); }, 2500);
+  },
+  meet: () => { Sky.hero('you', .64, .2); later(() => { Sky.hero('me', .34, .15); later(() => Sky.link('me', 'you'), 900); }, 700); },
+  // 지금, 여기: every star breathes once
+  here: () => {
+    Sky.hero('you', .64, .2); Sky.hero('me', .34, .15); Sky.link('me', 'you');
+    later(() => { Sky.pulse(); Sky.burst(innerWidth * .64, innerHeight * .2, 10, 1.1); Sky.burst(innerWidth * .34, innerHeight * .15, 10, 1.1); }, 1000);
+  }
 };
 let ignited = false;
 const story = (() => {
@@ -755,7 +780,9 @@ const story = (() => {
     html += fill(item.text).split('\n').map(l => `<span class="line">${rich(l)}</span>`).join('');
     box.innerHTML = html;
     const els = $$('.line', box), step = item.type === 'number' ? 900 : 650;
-    const lead = item.fx === 'ignite' && !ignited ? 1600 : 0;
+    clearFx();
+    if (dimmed && item.fx !== 'born' && item.fx !== 'narrow') { dimmed = false; Sky.level(1, 900); }
+    const lead = item.lead ?? (item.fx === 'ignite' && !ignited ? 1600 : 0);
     els.forEach((el, k) => { el.style.transitionDelay = ((lead + k * step) / 1000) + 's'; });
     requestAnimationFrame(() => requestAnimationFrame(() => els.forEach(el => el.classList.add('in'))));
     revealUntil = performance.now() + lead + (els.length - 1) * step + 900;
